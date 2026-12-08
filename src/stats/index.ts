@@ -26,7 +26,9 @@ function runWorker<T>(workerData: unknown, current: "stats" | "day", timeoutMs: 
 
     let w: Worker;
     try {
-      w = new Worker(new URL("./worker.js", import.meta.url), { workerData });
+      const isTs = import.meta.url.endsWith(".ts");
+      const url = new URL(isTs ? "./worker.ts" : "./worker.js", import.meta.url);
+      w = new Worker(url, { workerData, ...(isTs ? { execArgv: ["--import", "tsx"] } : {}) });
       setCur(w);
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));

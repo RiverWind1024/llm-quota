@@ -63,7 +63,7 @@ llm-quota auth minimax sk-...
 
 ## 安装
 
-需要 Node.js 20+（推荐 22+）。`node:sqlite` 读取 OpenCode 凭据需要 Node 22+，低版本会退回到 `auth.json` 或环境变量；Node 版本低于 20 时命令会直接提示升级。
+需要 Node.js 20+（推荐 22+）。统计功能与 OpenCode 凭据读取使用 `node:sqlite`，建议 Node 22+；低版本可能无法读取部分 SQLite 数据，Node 低于 20 时命令会直接提示升级。
 
 ### 全局安装（推荐）
 
@@ -149,7 +149,7 @@ llm-quota auth minimax sk-...  # 保存 API Key
 >
 > dsh：读取 `~/.dsh/sessions/**/*.session.v4.jsonl.zstd`（通过 `zstdcat`），统计 `assistant/message.data.usage`；无 reasoning/cacheWrite/cost 字段时按 0 处理。
 >
-> Codex：best-effort。优先扫描 `$CODEX_HOME`/`~/.codex` 下 `sessions/**/*.jsonl` 与 `archived_sessions/**/*.jsonl` 的 `token_count` 事件；若没有可解析 jsonl，则回退到 `state_*.sqlite` 的 `threads.tokens_used` 总量（无拆分）。
+> Codex：best-effort。优先扫描 `$CODEX_HOME`/`~/.codex` 下 `sessions/**/*.jsonl` 与 `archived_sessions/**/*.jsonl` 的 `token_count` 事件；若没有可解析 jsonl，则回退到 `state_*.sqlite` 的 `threads.tokens_used` 总量（无拆分）。Codex 的 `input_tokens` 含 `cached_input_tokens`、`reasoning_output_tokens` 为 `output_tokens` 子集，统计时会归一化为不重复计数的桶。
 
 ## 保存 API Key
 

@@ -126,7 +126,7 @@ llm-quota auth minimax sk-...  # 保存 API Key
 - 统计项：Total Tokens / Input / Output / Reasoning / CacheRead / CacheWrite / 缓存命中率 / 消息数 / 会话数 / 活跃天 / 费用（按本地记录）
 - 维度：模型 / Provider（`d` 切换）
 - 范围：7 天 / 30 天 / 全部（`1/2/3`）
-- 详情：列表页 `Enter` 进入详情，查看按天柱状图与每日明细
+- 详情：列表页 `Enter` 进入模型/Provider 详情，详情页可再按 `Enter` 进入某天的 session 统计（含 session 标题）
 
 统计视图快捷键：
 
@@ -135,9 +135,9 @@ llm-quota auth minimax sk-...  # 保存 API Key
 | `Tab` / `←` / `→` | 切换数据源（OpenCode / mcode） |
 | `1` / `2` / `3` | 切换 7 天 / 30 天 / 全部 |
 | `d` | 切换维度（模型 / Provider） |
-| `j` / `k`（或 `↑` / `↓`） | 选择行 / 选择日期 |
-| `Enter` | 进入详情（列表页） |
-| `Esc` | 返回列表 / 返回配额页 |
+| `j` / `k`（或 `↑` / `↓`） | 选择行 / 选择日期 / 选择 session |
+| `Enter` | 进入详情 / 进入某天 session |
+| `Esc` | 返回上一层 / 返回配额页 |
 | `r` | 刷新当前统计 |
 
 > 说明：OpenCode 的 `opencode.db` 里同时存在 v1（`message`）和 v2（`session_message`）两套表。当前统计在检测到 v2 表时**只读取 v2**（避免与 v1 重复统计）；v2 覆盖到最新数据。`全部` 范围在大库上会较慢，查询在后台 worker 执行，UI 不会阻塞，可切换范围取消。

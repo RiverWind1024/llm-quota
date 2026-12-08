@@ -1,6 +1,6 @@
 import { Box, Text } from "ink";
 
-import { totalTokensOf, type DailyPoint, type StatsDimension, type StatsRange, type StatsSnapshot, type StatsSourceId, type UsageRow } from "./types.js";
+import { totalTokensOf, type DailyPoint, type DaySessionsResult, type SessionRow, type StatsDimension, type StatsRange, type StatsSnapshot, type StatsSourceId, type UsageRow } from "./types.js";
 
 const RANGE_LABEL: Record<StatsRange, string> = { "7d": "7 天", "30d": "30 天", all: "全部" };
 export function fmtTokens(n: number): string {
@@ -24,6 +24,7 @@ function truncW(s: string, width: number): string {
   for (const ch of s) { const cw = charWidth(ch.codePointAt(0) ?? 0); if (w + cw > width - 1) break; out += ch; w += cw; }
   return out + "…";
 }
+function shortId(id: string): string { return id.length <= 12 ? id : id.slice(0, 8) + "…" + id.slice(-4); }
 
 function Tab<T extends string>({ items, value }: { items: { key: T; label: string }[]; value: T }) {
   return <Box>{items.map((it) => {
@@ -87,12 +88,15 @@ interface Props {
   range: StatsRange;
   dimension: StatsDimension;
   selected: number;
-  mode: "list" | "detail";
+  mode: "list" | "detail" | "daySessions";
   daySelected: number;
+  sessionSelected: number;
+  daySessions?: DaySessionsResult;
+  daySessionsLoading: boolean;
   sources: { id: StatsSourceId; label: string }[];
 }
 
-export function StatsPanel({ snapshot, loading, source, range, dimension, selected, mode, daySelected, sources }: Props) {
+export function StatsPanel({ snapshot, loading, source, range, dimension, selected, mode, daySelected, sessionSelected, daySessions, daySessionsLoading, sources }: Props) {
   const rows = snapshot?.rows ?? [];
   const safeSel = Math.min(selected, Math.max(0, rows.length - 1));
   const windowSize = 10;
@@ -103,11 +107,23 @@ export function StatsPanel({ snapshot, loading, source, range, dimension, select
   const safeDay = Math.min(daySelected, Math.max(0, daily.length - 1));
   const daySliceStart = Math.max(0, Math.min(safeDay - 4, daily.length - 8));
   const daySlice = daily.slice(daySliceStart, daySliceStart + 8);
+  const dayPoint = daily[safeDay];
+
+  const sessions = daySessions?.rows ?? [];
+  const safeSess = Math.min(sessionSelected, Math.max(0, sessions.length - 1));
+  const sessWindow = 10;
+  const sessStart = Math.max(0, Math.min(safeSess - Math.floor(sessWindow / 2), sessions.length - sessWindow));
+  const sessSlice = sessions.slice(sessStart, sessStart + sessWindow);
+  const selSess: SessionRow | undefined = sessions[safeSess];
 
   return (
     <Box flexDirection="column" borderStyle="round" borderColor="cyan" paddingX={1}>
       <Box justifyContent="space-between">
-        <Text bold color="cyan">用量统计{mode === "detail" && selRow ? ` / ${truncW(selRow.label, 40)}` : ""}</Text>
+        <Text bold color="cyan">
+          用量统计
+          {mode !== "list" && selRow ? ` / ${truncW(selRow.label, 34)}` : ""}
+          {mode === "daySessions" && dayPoint ? ` / ${dayPoint.day}` : ""}
+        </Text>
         <Text dimColor>{loading ? "加载中…" : snapshot ? `来源 ${snapshot.sourcePath}` : ""}</Text>
       </Box>
 
@@ -201,8 +217,50 @@ export function StatsPanel({ snapshot, loading, source, range, dimension, select
                 </Box>
               );
             })}
-            <Box marginTop={1}><Text dimColor>{`日期 ${safeDay + 1}/${daily.length || 0}   j/k 选择日期   ←/→ 切换模型`}</Text></Box>
+            <Box marginTop={1}><Text dimColor>{`日期 ${safeDay + 1}/${daily.length || 0}   j/k 选择日期   Enter 查看 session   ←/→ 切换模型`}</Text></Box>
           </Box>
+        </Box>
+      ) : null}
+
+      {snapshot && !snapshot.error && mode === "daySessions" && selRow ? (
+        <Box marginTop={1} flexDirection="column">
+          <Box>
+            <Text>{padEndW("日期", 9)}</Text><Text bold>{dayPoint?.day ?? "-"}</Text>
+            <Text dimColor>{dayPoint ? `  Tokens ${fmtTokens(dayPoint.totalTokens)}  消息 ${dayPoint.messages}` : ""}</Text>
+          </Box>
+          {daySessionsLoading && !daySessions ? <Box marginTop={1}><Text dimColor>加载 session 统计中…</Text></Box> : null}
+          {daySessionsLoading && daySessions ? <Box marginTop={1}><Text dimColor>正在刷新 session 统计…</Text></Box> : null}
+          {daySessions?.error ? <Box marginTop={1}><Text color="yellow">! {daySessions.error}</Text></Box> : null}
+          {!daySessionsLoading && daySessions && !daySessions.error && sessions.length === 0 ? <Box marginTop={1}><Text dimColor>该天没有 session 记录</Text></Box> : null}
+          {sessions.length > 0 ? (
+            <Box marginTop={1} flexDirection="column">
+              <Text dimColor>{padEndW(" ",2)}{padEndW("Session / 标题", 42)}{padStartW("消息", 7)}{padStartW("Tokens", 11)}{padStartW("缓存命中", 10)}{padStartW("费用", 9)}</Text>
+              {sessSlice.map((r, i) => {
+                const idx = sessStart + i; const active = idx === safeSess;
+                const title = truncW(r.title || "(无标题)", 26);
+                const label = `${shortId(r.sessionId)}  ${title}`;
+                const hit = (r.cacheRead + r.input) > 0 ? r.cacheRead / (r.cacheRead + r.input) : null;
+                return (
+                  <Box key={`${r.sessionId}-${idx}`}>
+                    <Text color={active ? "cyan" : "gray"}>{active ? "› " : "  "}</Text>
+                    <Text color={active ? "cyan" : undefined} bold={active}>{padEndW(truncW(label, 42), 42)}</Text>
+                    <Text dimColor={!active}>{padStartW(String(r.messages), 7)}</Text>
+                    <Text color={active ? "cyan" : undefined}>{padStartW(fmtTokens(r.totalTokens), 11)}</Text>
+                    <Text dimColor={!active}>{padStartW(fmtPct(hit), 10)}</Text>
+                    <Text dimColor={!active}>{padStartW(r.cost > 0 ? fmtCost(r.cost) : "-", 9)}</Text>
+                  </Box>
+                );
+              })}
+              <Box marginTop={1}><Text dimColor>{`Session ${safeSess + 1}/${sessions.length}   j/k 选择`}</Text></Box>
+            </Box>
+          ) : null}
+          {selSess ? (
+            <Box marginTop={1} flexDirection="column" borderStyle="single" borderColor="gray" paddingX={1}>
+              <Text bold>{`Session: ${selSess.title}`}</Text>
+              <Text dimColor>{`id ${selSess.sessionId}`}</Text>
+              <Text dimColor>{`input ${fmtTokens(selSess.input)}   output ${fmtTokens(selSess.output)}   reasoning ${fmtTokens(selSess.reasoning)}   cacheRead ${fmtTokens(selSess.cacheRead)}   cacheWrite ${fmtTokens(selSess.cacheWrite)}   费用 ${selSess.cost > 0 ? fmtCost(selSess.cost) : "未记录/0"}`}</Text>
+            </Box>
+          ) : null}
         </Box>
       ) : null}
     </Box>

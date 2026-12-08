@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import { fileExists, opencodeDataDirs, tildify } from "../lib/credentials.js";
-import { emptyStats, totalTokensOf, type DailyPoint, type StatsDimension, type StatsRange, type StatsSnapshot, type UsageRow, type UsageTotals } from "./types.js";
+import { emptyStats, type DailyPoint, type DaySessionsResult, type SessionRow, type StatsDimension, type StatsRange, type StatsSnapshot, type UsageRow, type UsageTotals } from "./types.js";
 
 interface TotalsRow { input:number|null; output:number|null; reasoning:number|null; cacheRead:number|null; cacheWrite:number|null; cost:number|null; messages:number|null; sessions:number|null; activeDays:number|null; }
 interface AggRow extends TotalsRow { k1:string|null; k2:string|null; }
@@ -134,6 +134,71 @@ export async function fetchOpenCodeStats(range: StatsRange = "7d", dimension: St
 }
 
 // 兼容旧测试/调用
+interface DaySessionRow { sessionId:string|null; title:string|null; input:number|null; output:number|null; reasoning:number|null; cacheRead:number|null; cacheWrite:number|null; cost:number|null; messages:number|null; }
+
+function parseKey(dimension: StatsDimension, key: string): { providerID: string; modelID: string } {
+  if (dimension === "provider") return { providerID: key, modelID: "" };
+  const idx = key.indexOf("/");
+  if (idx <= 0) return { providerID: key, modelID: "unknown" };
+  return { providerID: key.slice(0, idx), modelID: key.slice(idx + 1) || "unknown" };
+}
+
+function queryDaySessions(db: import("node:sqlite").DatabaseSync, mode: "v2"|"v1", dimension: StatsDimension, key: string, day: string): SessionRow[] {
+  const isV2 = mode === "v2";
+  const table = isV2 ? "session_message" : "message";
+  const sessionTable = isV2 ? "session_v2" : "session";
+  const roleFilter = isV2 ? "m.type = 'assistant'" : "json_extract(m.data,'$.role') = 'assistant'";
+  const providerExpr = isV2 ? "json_extract(m.data,'$.model.providerID')" : "json_extract(m.data,'$.providerID')";
+  const modelExpr = isV2 ? "json_extract(m.data,'$.model.id')" : "json_extract(m.data,'$.modelID')";
+  const { providerID, modelID } = parseKey(dimension, key);
+
+  const keyFilter = dimension === "provider"
+    ? `AND COALESCE(${providerExpr},'unknown') = ?`
+    : `AND COALESCE(${providerExpr},'unknown') = ? AND COALESCE(${modelExpr},'unknown') = ?`;
+  const params: (string | number)[] = [day, providerID];
+  if (dimension === "model") params.push(modelID);
+
+  const rows = db.prepare(`SELECT m.session_id as sessionId, COALESCE(s.title,'') as title,
+    COALESCE(SUM(json_extract(m.data,'$.tokens.input')),0) as input,
+    COALESCE(SUM(json_extract(m.data,'$.tokens.output')),0) as output,
+    COALESCE(SUM(json_extract(m.data,'$.tokens.reasoning')),0) as reasoning,
+    COALESCE(SUM(json_extract(m.data,'$.tokens.cache.read')),0) as cacheRead,
+    COALESCE(SUM(json_extract(m.data,'$.tokens.cache.write')),0) as cacheWrite,
+    COALESCE(SUM(json_extract(m.data,'$.cost')),0) as cost,
+    COUNT(*) as messages
+    FROM ${table} m
+    LEFT JOIN ${sessionTable} s ON s.id = m.session_id
+    WHERE ${roleFilter} AND date(m.time_created/1000,'unixepoch','localtime') = ? ${keyFilter}
+    GROUP BY m.session_id
+    ORDER BY (COALESCE(SUM(json_extract(m.data,'$.tokens.input')),0)+COALESCE(SUM(json_extract(m.data,'$.tokens.output')),0)+COALESCE(SUM(json_extract(m.data,'$.tokens.reasoning')),0)+COALESCE(SUM(json_extract(m.data,'$.tokens.cache.read')),0)+COALESCE(SUM(json_extract(m.data,'$.tokens.cache.write')),0)) DESC`
+  ).all(...params) as unknown as DaySessionRow[];
+
+  return rows.map((r) => {
+    const input=n(r.input), output=n(r.output), reasoning=n(r.reasoning), cacheRead=n(r.cacheRead), cacheWrite=n(r.cacheWrite);
+    return { sessionId: r.sessionId || "unknown", title: (r.title || "").trim() || "(无标题)", input, output, reasoning, cacheRead, cacheWrite, cost:n(r.cost), messages:n(r.messages), totalTokens: input+output+reasoning+cacheRead+cacheWrite };
+  });
+}
+
+export async function fetchOpenCodeDaySessions(dimension: StatsDimension, key: string, day: string): Promise<DaySessionsResult> {
+  const base = { sourceId: "opencode" as const, sourcePath: "opencode.db", day, key, dimension, rows: [] as SessionRow[], fetchedAt: new Date() };
+  let sqlite: typeof import("node:sqlite");
+  try { sqlite = await import("node:sqlite"); } catch { return { ...base, error: "当前 Node 不支持 node:sqlite" }; }
+  for (const dir of opencodeDataDirs()) {
+    const dbPath = path.join(dir, "opencode.db");
+    if (!(await fileExists(dbPath))) continue;
+    let db: import("node:sqlite").DatabaseSync | undefined;
+    try {
+      db = new sqlite.DatabaseSync(dbPath, { readOnly: true });
+      const mode = hasTable(db, "session_message") ? "v2" : hasTable(db, "message") ? "v1" : null;
+      if (!mode) return { ...base, sourcePath: tildify(dbPath), error: "opencode.db 中未找到 message/session_message 表" };
+      return { ...base, sourcePath: tildify(dbPath), rows: queryDaySessions(db, mode, dimension, key, day) };
+    } catch (err) {
+      return { ...base, sourcePath: tildify(dbPath), error: `读取失败：${err instanceof Error ? err.message : String(err)}` };
+    } finally { db?.close(); }
+  }
+  return { ...base, error: "未找到 opencode.db" };
+}
+
 export async function fetchOpenCodeStatsFromDb(dbPath: string, range: StatsRange = "7d", dimension: StatsDimension = "model"): Promise<StatsSnapshot> {
   let sqlite: typeof import("node:sqlite");
   try { sqlite = await import("node:sqlite"); } catch { return emptyStats("opencode", "OpenCode", tildify(dbPath), range, dimension, "当前 Node 不支持 node:sqlite，无法读取 OpenCode 统计"); }

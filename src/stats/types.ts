@@ -40,6 +40,19 @@ export interface DailyPoint {
   messages: number;
 }
 
+export interface SessionRow {
+  sessionId: string;
+  title: string;
+  input: number;
+  output: number;
+  reasoning: number;
+  cacheRead: number;
+  cacheWrite: number;
+  cost: number;
+  messages: number;
+  totalTokens: number;
+}
+
 export interface StatsSnapshot {
   sourceId: StatsSourceId;
   sourceLabel: string;
@@ -52,6 +65,17 @@ export interface StatsSnapshot {
   rows: UsageRow[]; // 当前维度聚合
   daily: DailyPoint[]; // 按天总量（当前范围）
   dailyByKey: Record<string, DailyPoint[]>; // 按维度 key 的日序列
+  fetchedAt: Date;
+  error?: string;
+}
+
+export interface DaySessionsResult {
+  sourceId: StatsSourceId;
+  sourcePath: string;
+  day: string;
+  key: string;
+  dimension: StatsDimension;
+  rows: SessionRow[];
   fetchedAt: Date;
   error?: string;
 }

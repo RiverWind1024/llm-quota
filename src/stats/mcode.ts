@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import { fileExists, home, tildify } from "../lib/credentials.js";
-import { emptyStats, type DailyPoint, type StatsDimension, type StatsRange, type StatsSnapshot, type UsageRow, type UsageTotals } from "./types.js";
+import { emptyStats, type DailyPoint, type DaySessionsResult, type SessionRow, type StatsDimension, type StatsRange, type StatsSnapshot, type UsageRow, type UsageTotals } from "./types.js";
 
 interface TotalsRow { input:number|null; output:number|null; reasoning:number|null; cacheRead:number|null; cacheWrite:number|null; cost:number|null; messages:number|null; sessions:number|null; activeDays:number|null; }
 interface AggRow extends TotalsRow { model:string|null; }
@@ -110,6 +110,67 @@ function query(db: import("node:sqlite").DatabaseSync, range: StatsRange, dimens
   }
 
   return { totals: t, activeDays: n(totals?.activeDays), cacheHitRate: denom > 0 ? t.cacheRead / denom : null, rows: mappedRows, daily: dayRows.map(toDaily), dailyByKey };
+}
+
+interface DaySessionRow { sessionId:string|null; title:string|null; input:number|null; output:number|null; reasoning:number|null; cacheRead:number|null; cacheWrite:number|null; cost:number|null; messages:number|null; }
+
+function keyExpr(dimension: StatsDimension): string {
+  return dimension === "provider"
+    ? "CASE WHEN instr(COALESCE(u.model,'unknown'),'/')>0 THEN substr(u.model,1,instr(u.model,'/')-1) ELSE 'mcode' END"
+    : "CASE WHEN instr(COALESCE(u.model,'unknown'),'/')>0 THEN COALESCE(u.model,'unknown') ELSE 'mcode/' || COALESCE(u.model,'unknown') END";
+}
+
+function queryDaySessions(db: import("node:sqlite").DatabaseSync, dimension: StatsDimension, key: string, day: string): SessionRow[] {
+  const expr = keyExpr(dimension);
+  const rows = db.prepare(`SELECT u.session_id as sessionId, COALESCE(s.title,'') as title,
+    COALESCE(SUM(u.input_tokens),0) as input,
+    COALESCE(SUM(u.output_tokens),0) as output,
+    COALESCE(SUM(u.reasoning_tokens),0) as reasoning,
+    COALESCE(SUM(u.cache_read_tokens),0) as cacheRead,
+    COALESCE(SUM(u.cache_write_tokens),0) as cacheWrite,
+    COALESCE(SUM(u.cost_usd),0) as cost,
+    COUNT(*) as messages
+    FROM local_runtime_token_usage u
+    LEFT JOIN local_runtime_sessions s ON s.session_id = u.session_id
+    WHERE date(u.ts/1000,'unixepoch','localtime') = ? AND ${expr} = ?
+    GROUP BY u.session_id
+    ORDER BY (COALESCE(SUM(u.input_tokens),0)+COALESCE(SUM(u.output_tokens),0)+COALESCE(SUM(u.reasoning_tokens),0)+COALESCE(SUM(u.cache_read_tokens),0)+COALESCE(SUM(u.cache_write_tokens),0)) DESC`
+  ).all(day, key) as unknown as DaySessionRow[];
+
+  return rows.map((r) => {
+    const input=n(r.input), output=n(r.output), reasoning=n(r.reasoning), cacheRead=n(r.cacheRead), cacheWrite=n(r.cacheWrite);
+    return { sessionId: r.sessionId || "unknown", title: (r.title || "").trim() || "(无标题)", input, output, reasoning, cacheRead, cacheWrite, cost:n(r.cost), messages:n(r.messages), totalTokens: input+output+reasoning+cacheRead+cacheWrite };
+  });
+}
+
+export async function fetchMcodeDaySessions(dimension: StatsDimension, key: string, day: string): Promise<DaySessionsResult> {
+  const base = { sourceId: "mcode" as const, sourcePath: "~/.minimax/v2/sqlite/runtime-state.sqlite", day, key, dimension, rows: [] as SessionRow[], fetchedAt: new Date() };
+  let sqlite: typeof import("node:sqlite");
+  try { sqlite = await import("node:sqlite"); } catch { return { ...base, error: "当前 Node 不支持 node:sqlite" }; }
+  const dbPath = path.join(home(), ".minimax", "v2", "sqlite", "runtime-state.sqlite");
+  if (!(await fileExists(dbPath))) return { ...base, error: "未找到 mcode 数据（~/.minimax/v2/sqlite/runtime-state.sqlite）" };
+  let db: import("node:sqlite").DatabaseSync | undefined;
+  try {
+    db = new sqlite.DatabaseSync(dbPath, { readOnly: true });
+    if (!hasTable(db, "local_runtime_token_usage")) return { ...base, sourcePath: tildify(dbPath), error: "runtime-state.sqlite 中未找到 local_runtime_token_usage 表" };
+    // title join is best-effort; table may not exist in odd setups
+    const hasSessionTable = hasTable(db, "local_runtime_sessions");
+    if (!hasSessionTable) {
+      // fallback: query without join
+      const rows = db.prepare(`SELECT u.session_id as sessionId, '' as title,
+        COALESCE(SUM(u.input_tokens),0) as input, COALESCE(SUM(u.output_tokens),0) as output,
+        COALESCE(SUM(u.reasoning_tokens),0) as reasoning, COALESCE(SUM(u.cache_read_tokens),0) as cacheRead,
+        COALESCE(SUM(u.cache_write_tokens),0) as cacheWrite, COALESCE(SUM(u.cost_usd),0) as cost, COUNT(*) as messages
+        FROM local_runtime_token_usage u
+        WHERE date(u.ts/1000,'unixepoch','localtime') = ? AND ${keyExpr(dimension)} = ?
+        GROUP BY u.session_id ORDER BY (COALESCE(SUM(u.input_tokens),0)+COALESCE(SUM(u.output_tokens),0)+COALESCE(SUM(u.reasoning_tokens),0)+COALESCE(SUM(u.cache_read_tokens),0)+COALESCE(SUM(u.cache_write_tokens),0)) DESC`
+      ).all(day, key) as unknown as DaySessionRow[];
+      return { ...base, sourcePath: tildify(dbPath), rows: rows.map((r) => { const input=n(r.input), output=n(r.output), reasoning=n(r.reasoning), cacheRead=n(r.cacheRead), cacheWrite=n(r.cacheWrite); return { sessionId: r.sessionId || "unknown", title: "(无标题)", input, output, reasoning, cacheRead, cacheWrite, cost:n(r.cost), messages:n(r.messages), totalTokens: input+output+reasoning+cacheRead+cacheWrite }; }) };
+    }
+    return { ...base, sourcePath: tildify(dbPath), rows: queryDaySessions(db, dimension, key, day) };
+  } catch (err) {
+    return { ...base, sourcePath: tildify(dbPath), error: `读取失败：${err instanceof Error ? err.message : String(err)}` };
+  } finally { db?.close(); }
 }
 
 export async function fetchMcodeStats(range: StatsRange = "7d", dimension: StatsDimension = "model"): Promise<StatsSnapshot> {

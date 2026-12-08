@@ -1,13 +1,22 @@
 import { parentPort, workerData } from "node:worker_threads";
 
-import { fetchMcodeStats } from "./mcode.js";
-import { fetchOpenCodeStats } from "./opencode.js";
+import { fetchMcodeDaySessions, fetchMcodeStats } from "./mcode.js";
+import { fetchOpenCodeDaySessions, fetchOpenCodeStats } from "./opencode.js";
 import type { StatsDimension, StatsRange, StatsSourceId } from "./types.js";
 
-interface Req { source: StatsSourceId; range: StatsRange; dimension: StatsDimension; }
+type Req =
+  | { kind?: "stats"; source: StatsSourceId; range: StatsRange; dimension: StatsDimension }
+  | { kind: "daySessions"; source: StatsSourceId; dimension: StatsDimension; key: string; day: string };
 
 async function main() {
   const req = workerData as Req;
+  if (req.kind === "daySessions") {
+    const res = req.source === "mcode"
+      ? await fetchMcodeDaySessions(req.dimension, req.key, req.day)
+      : await fetchOpenCodeDaySessions(req.dimension, req.key, req.day);
+    parentPort?.postMessage(res);
+    return;
+  }
   const snap = req.source === "mcode"
     ? await fetchMcodeStats(req.range, req.dimension)
     : await fetchOpenCodeStats(req.range, req.dimension);

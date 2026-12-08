@@ -231,7 +231,7 @@ export function App({ initialProviderId }: AppProps) {
           );
         })}
       </Box>
-      <Box marginTop={1} flexDirection="column" borderStyle="round" borderColor="gray" paddingX={1}>
+      <Box marginTop={1} flexDirection="column" borderStyle="round" borderColor="gray" paddingX={1} alignSelf="flex-start">
         <Box justifyContent="space-between">
           <Text bold color="white">{active.name}</Text>
           <Text dimColor>{snapshot?.account ? `${snapshot.account} · ` : ""}{snapshot ? formatAgo(snapshot.fetchedAt) : ""}</Text>

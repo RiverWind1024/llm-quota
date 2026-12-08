@@ -1,6 +1,6 @@
 # llm-quota
 
-查看 AI 编程工具订阅额度的终端小工具：一个界面里切换 provider，直接看 **5 小时** 和 **周** 限额，附带重置倒计时；也支持查看本地 OpenCode / mcode 的 token 用量统计。
+查看 AI 编程工具订阅额度的终端小工具：一个界面里切换 provider，直接看 **5 小时** 和 **周** 限额，附带重置倒计时；也支持查看本地 OpenCode / mcode / dsh / Codex 的 token 用量统计。
 
 灵感来自 [openusage](https://github.com/janekbaraniewski/openusage)、`mmx quota show` 和 `oc-stats`。
 
@@ -105,6 +105,8 @@ llm-quota --init             # 全局安装 + 扫描各 provider 凭据
 llm-quota --json             # 输出所有 provider 的 JSON
 llm-quota stats --once       # 本地用量统计（默认 OpenCode/7d/model）
 llm-quota stats --source mcode --range 30d --json
+llm-quota stats --source dsh --range all --once
+llm-quota stats --source codex --range 30d --once
 llm-quota stats --day 2026-12-08 --key opencode-go/glm-5.3 --json
 llm-quota auth minimax sk-...  # 保存 API Key
 ```

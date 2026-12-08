@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import { envValue, home, readJson, tildify } from "../lib/credentials.js";
-import { bearer, describeError, getJSON } from "../lib/http.js";
+import { HttpError, bearer, describeError, getJSON } from "../lib/http.js";
 import { firstNumber, parseTime } from "../lib/parse.js";
 import { buildWindows, clampPct, emptySnapshot, type CredentialStatus, type ProviderDef, type ProviderSnapshot } from "./types.js";
 
@@ -154,6 +154,9 @@ async function fetchCodex(signal?: AbortSignal): Promise<ProviderSnapshot> {
       fetchedAt: new Date(),
     };
   } catch (err) {
+    if (err instanceof HttpError && (err.status === 401 || err.status === 403)) {
+      return emptySnapshot("codex", "Codex", "auth", AUTH_HINT);
+    }
     return emptySnapshot("codex", "Codex", "error", describeError(err));
   }
 }

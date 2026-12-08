@@ -51,8 +51,27 @@ function runWorker<T>(workerData: unknown, current: "stats" | "day", timeoutMs: 
 
 const LABEL: Record<StatsSourceId, string> = { opencode: "OpenCode", mcode: "mcode", dsh: "dsh", codex: "Codex" };
 
+async function runDirect<T>(fn: () => Promise<T>, onFail: (msg: string) => T): Promise<T> {
+  try { return await fn(); } catch (err) { return onFail(err instanceof Error ? err.message : String(err)); }
+}
+
+const isDevTs = import.meta.url.endsWith(".ts");
+
 export async function fetchStats(source: StatsSourceId, range: StatsRange, dimension: StatsDimension): Promise<StatsSnapshot> {
   const label = LABEL[source] ?? source;
+  if (isDevTs) {
+    return await runDirect(async () => {
+      const ext = ".ts";
+      const codex = await import(`./codex${ext}`) as typeof import("./codex.js");
+      const dsh = await import(`./dsh${ext}`) as typeof import("./dsh.js");
+      const mcode = await import(`./mcode${ext}`) as typeof import("./mcode.js");
+      const opencode = await import(`./opencode${ext}`) as typeof import("./opencode.js");
+      return source === "mcode" ? await mcode.fetchMcodeStats(range, dimension)
+        : source === "dsh" ? await dsh.fetchDshStats(range, dimension)
+        : source === "codex" ? await codex.fetchCodexStats(range, dimension)
+        : await opencode.fetchOpenCodeStats(range, dimension);
+    }, (msg) => emptyStats(source, label, "", range, dimension, msg));
+  }
   return await runWorker<StatsSnapshot>(
     { kind: "stats", source, range, dimension },
     "stats",
@@ -63,6 +82,19 @@ export async function fetchStats(source: StatsSourceId, range: StatsRange, dimen
 }
 
 export async function fetchDaySessions(source: StatsSourceId, dimension: StatsDimension, key: string, day: string): Promise<DaySessionsResult> {
+  if (isDevTs) {
+    return await runDirect(async () => {
+      const ext = ".ts";
+      const codex = await import(`./codex${ext}`) as typeof import("./codex.js");
+      const dsh = await import(`./dsh${ext}`) as typeof import("./dsh.js");
+      const mcode = await import(`./mcode${ext}`) as typeof import("./mcode.js");
+      const opencode = await import(`./opencode${ext}`) as typeof import("./opencode.js");
+      return source === "mcode" ? await mcode.fetchMcodeDaySessions(dimension, key, day)
+        : source === "dsh" ? await dsh.fetchDshDaySessions(dimension, key, day)
+        : source === "codex" ? await codex.fetchCodexDaySessions(dimension, key, day)
+        : await opencode.fetchOpenCodeDaySessions(dimension, key, day);
+    }, (msg) => ({ sourceId: source, sourcePath: "", day, key, dimension, rows: [], fetchedAt: new Date(), error: msg }));
+  }
   return await runWorker<DaySessionsResult>(
     { kind: "daySessions", source, dimension, key, day },
     "day",

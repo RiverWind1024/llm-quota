@@ -8,6 +8,8 @@ import { findProvider, providers } from "./providers/registry.js";
 import type { ProviderSnapshot } from "./providers/types.js";
 import { formatAmount, formatMoney, progressBar } from "./lib/ui.js";
 import { formatUntil } from "./lib/time.js";
+import { fetchDaySessions, fetchStats } from "./stats/index.js";
+import type { DaySessionsResult, StatsDimension, StatsRange, StatsSnapshot, StatsSourceId } from "./stats/types.js";
 
 const VERSION = "0.1.0";
 
@@ -72,6 +74,7 @@ function helpText(): string {
     "  llm-quota <provider> --once  打印一次文本后退出",
     "  llm-quota --init             全局安装并扫描各 provider 凭据",
     "  llm-quota --json             以 JSON 输出所有 provider 的配额",
+    "  llm-quota stats --once       打印本地用量统计（OpenCode/mcode）",
     "",
     "认证:",
     "  llm-quota auth <provider> <api-key>   保存 API Key",
@@ -88,6 +91,13 @@ function helpText(): string {
     "      --json           JSON 输出（隐含 --once）",
     "  -h, --help           帮助",
     "  -v, --version        版本",
+    "",
+    "统计选项 (llm-quota stats):",
+    "      --source <opencode|mcode>          数据源（默认 opencode）",
+    "      --range <7d|30d|all>               时间范围（默认 7d）",
+    "      --dimension <model|provider>       维度（默认 model）",
+    "      --day <YYYY-MM-DD> --key <key>     查看某天 session 明细",
+    "      --json / --once                    输出后退出",
     "",
     "环境变量:",
     "  MINIMAX_API_KEY / MINIMAX_CN_API_KEY",
@@ -124,6 +134,115 @@ function textBlock(snapshot: ProviderSnapshot): string {
     lines.push(`  ! ${snapshot.message}`);
   }
   return lines.join("\n");
+}
+
+function fmtTokens(n: number): string {
+  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2)}B`;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return String(Math.round(n));
+}
+function fmtPct(n: number | null): string { return n == null ? "—" : `${(n * 100).toFixed(1)}%`; }
+function fmtUsd(n: number): string { return `$${n.toFixed(2)}`; }
+
+interface StatsOptions {
+  source: StatsSourceId;
+  range: StatsRange;
+  dimension: StatsDimension;
+  day?: string;
+  key?: string;
+  json: boolean;
+}
+
+function parseStatsArgs(argv: string[]): StatsOptions | "help" {
+  const out: StatsOptions = { source: "opencode", range: "7d", dimension: "model", json: false };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--json") { out.json = true; continue; }
+    if (arg === "--once" || arg === "--text") continue;
+    if (arg === "--help" || arg === "-h") return "help";
+    if (arg === "--source") { out.source = (argv[++i] ?? "") as StatsSourceId; continue; }
+    if (arg === "--range") { out.range = (argv[++i] ?? "") as StatsRange; continue; }
+    if (arg === "--dimension") { out.dimension = (argv[++i] ?? "") as StatsDimension; continue; }
+    if (arg === "--day") { out.day = argv[++i]; continue; }
+    if (arg === "--key") { out.key = argv[++i]; continue; }
+  }
+  return out;
+}
+
+function statsText(s: StatsSnapshot): string {
+  const lines: string[] = [];
+  lines.push(`${s.sourceLabel} 用量统计 (${s.range}, ${s.dimension})`);
+  lines.push(`  来源      ${s.sourcePath}`);
+  const t = s.totals;
+  const total = t.input + t.output + t.reasoning + t.cacheRead + t.cacheWrite;
+  lines.push(`  Tokens    ${fmtTokens(total)}  (in ${fmtTokens(t.input)} / out ${fmtTokens(t.output)} / reasoning ${fmtTokens(t.reasoning)})`);
+  lines.push(`  缓存      命中率 ${fmtPct(s.cacheHitRate)}  (read ${fmtTokens(t.cacheRead)} / write ${fmtTokens(t.cacheWrite)} / input ${fmtTokens(t.input)})`);
+  lines.push(`  消息/会话 ${t.messages} / ${t.sessions}    活跃天 ${s.activeDays}    费用 ${t.cost > 0 ? fmtUsd(t.cost) : "未记录/0"}`);
+  if (s.error) lines.push(`  ! ${s.error}`);
+  if (s.rows.length > 0) {
+    lines.push("");
+    lines.push("  Top:");
+    for (const r of s.rows.slice(0, 15)) {
+      const totalR = r.input + r.output + r.reasoning + r.cacheRead + r.cacheWrite;
+      const hit = (r.cacheRead + r.input) > 0 ? r.cacheRead / (r.cacheRead + r.input) : null;
+      lines.push(`  - ${r.label}  tokens=${fmtTokens(totalR)}  msgs=${r.messages}  cache=${fmtPct(hit)}  cost=${r.cost > 0 ? fmtUsd(r.cost) : "-"}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+function daySessionsText(r: DaySessionsResult): string {
+  const lines: string[] = [];
+  lines.push(`${r.sourceId} session 统计 (${r.day}, ${r.dimension}, ${r.key})`);
+  if (r.error) lines.push(`  ! ${r.error}`);
+  if (r.rows.length === 0 && !r.error) lines.push("  (无记录)");
+  for (const s of r.rows.slice(0, 50)) {
+    const hit = (s.cacheRead + s.input) > 0 ? s.cacheRead / (s.cacheRead + s.input) : null;
+    lines.push(`  - ${s.sessionId.slice(0, 12)}  ${s.title}`);
+    lines.push(`    tokens=${fmtTokens(s.totalTokens)} msgs=${s.messages} cache=${fmtPct(hit)} cost=${s.cost > 0 ? fmtUsd(s.cost) : "-"} in=${fmtTokens(s.input)} out=${fmtTokens(s.output)} reasoning=${fmtTokens(s.reasoning)} cacheRead=${fmtTokens(s.cacheRead)}`);
+  }
+  return lines.join("\n");
+}
+
+async function runStats(argv: string[]): Promise<void> {
+  const parsed = parseStatsArgs(argv);
+  if (parsed === "help") { console.log(helpText()); return; }
+  const { source, range, dimension, day, key, json } = parsed;
+
+  if (!["opencode", "mcode"].includes(source)) {
+    console.error(`未知 source: ${source}（可选: opencode, mcode）`);
+    process.exitCode = 1; return;
+  }
+  if (!["7d", "30d", "all"].includes(range)) {
+    console.error(`未知 range: ${range}（可选: 7d, 30d, all）`);
+    process.exitCode = 1; return;
+  }
+  if (!["model", "provider"].includes(dimension)) {
+    console.error(`未知 dimension: ${dimension}（可选: model, provider）`);
+    process.exitCode = 1; return;
+  }
+  if ((day && !key) || (!day && key)) {
+    console.error("--day 和 --key 需要同时提供");
+    process.exitCode = 1; return;
+  }
+  if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    console.error(`--day 格式应为 YYYY-MM-DD: ${day}`);
+    process.exitCode = 1; return;
+  }
+
+  if (day && key) {
+    const res = await fetchDaySessions(source, dimension, key, day);
+    if (json) console.log(JSON.stringify(res, null, 2));
+    else console.log(daySessionsText(res));
+    if (res.error) process.exitCode = 1;
+    return;
+  }
+
+  const snap = await fetchStats(source, range, dimension);
+  if (json) console.log(JSON.stringify(snap, null, 2));
+  else console.log(statsText(snap));
+  if (snap.error) process.exitCode = 1;
 }
 
 async function runOnce(options: Options): Promise<void> {
@@ -168,6 +287,11 @@ async function main(): Promise<void> {
 
   if (rawArgs[0] === "auth") {
     await runAuth(rawArgs.slice(1));
+    return;
+  }
+
+  if (rawArgs[0] === "stats") {
+    await runStats(rawArgs.slice(1));
     return;
   }
 

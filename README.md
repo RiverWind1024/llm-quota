@@ -103,6 +103,9 @@ llm-quota minimax            # 直接打开 MiniMax
 llm-quota minimax --once     # 打印一次文本
 llm-quota --init             # 全局安装 + 扫描各 provider 凭据
 llm-quota --json             # 输出所有 provider 的 JSON
+llm-quota stats --once       # 本地用量统计（默认 OpenCode/7d/model）
+llm-quota stats --source mcode --range 30d --json
+llm-quota stats --day 2026-12-08 --key opencode-go/glm-5.3 --json
 llm-quota auth minimax sk-...  # 保存 API Key
 ```
 

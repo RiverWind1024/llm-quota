@@ -1,8 +1,8 @@
 # llm-quota
 
-查看 AI 编程工具订阅额度的终端小工具：一个界面里切换 provider，直接看 **5 小时** 和 **周** 限额，附带重置倒计时。
+查看 AI 编程工具订阅额度的终端小工具：一个界面里切换 provider，直接看 **5 小时** 和 **周** 限额，附带重置倒计时；也支持查看本地 OpenCode / mcode 的 token 用量统计。
 
-灵感来自 [openusage](https://github.com/janekbaraniewski/openusage) 和 `mmx quota show`，但只做额度展示，不做历史统计。
+灵感来自 [openusage](https://github.com/janekbaraniewski/openusage)、`mmx quota show` 和 `oc-stats`。
 
 ```
  llm-quota                                                          刚刚
@@ -113,9 +113,34 @@ llm-quota auth minimax sk-...  # 保存 API Key
 | `←` / `→`（或 `h` / `l`、`Tab`） | 切换 provider |
 | `1`-`5` | 直达对应 provider |
 | `r` | 立即刷新当前 provider |
+| `s` | 进入/退出用量统计视图 |
 | `q` / `Esc` / `Ctrl-C` | 退出 |
 
 切换 provider 时有 30 秒缓存；当前 provider 每 60 秒自动刷新。
+
+## 用量统计
+
+按 `s` 进入独立的用量统计视图（再按 `s` / `Esc` 返回配额页）。
+
+- 数据源：`OpenCode`（`~/.local/share/opencode/opencode.db`）和 `mcode`（`~/.minimax/v2/sqlite/runtime-state.sqlite`）
+- 统计项：Total Tokens / Input / Output / Reasoning / CacheRead / CacheWrite / 缓存命中率 / 消息数 / 会话数 / 活跃天 / 费用（按本地记录）
+- 维度：模型 / Provider（`d` 切换）
+- 范围：7 天 / 30 天 / 全部（`1/2/3`）
+- 详情：列表页 `Enter` 进入详情，查看按天柱状图与每日明细
+
+统计视图快捷键：
+
+| 按键 | 作用 |
+| --- | --- |
+| `Tab` / `←` / `→` | 切换数据源（OpenCode / mcode） |
+| `1` / `2` / `3` | 切换 7 天 / 30 天 / 全部 |
+| `d` | 切换维度（模型 / Provider） |
+| `j` / `k`（或 `↑` / `↓`） | 选择行 / 选择日期 |
+| `Enter` | 进入详情（列表页） |
+| `Esc` | 返回列表 / 返回配额页 |
+| `r` | 刷新当前统计 |
+
+> 说明：OpenCode 的 `opencode.db` 里同时存在 v1（`message`）和 v2（`session_message`）两套表。当前统计在检测到 v2 表时**只读取 v2**（避免与 v1 重复统计）；v2 覆盖到最新数据。`全部` 范围在大库上会较慢，查询在后台 worker 执行，UI 不会阻塞，可切换范围取消。
 
 ## 保存 API Key
 

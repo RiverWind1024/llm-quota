@@ -152,7 +152,7 @@ export function App({ initialProviderId }: AppProps) {
       <Box flexDirection="column" paddingX={1}>
         <Box justifyContent="space-between">
           <Text bold color="cyan">llm-quota</Text>
-          <Text dimColor>{statsLoading ? "刷新中…" : stats ? `更新于 ${formatClock(stats.fetchedAt)}` : ""}</Text>
+          <Text dimColor>{statsLoading ? (statsRange === "all" ? "刷新中…(可切换范围取消)" : "刷新中…") : stats ? `更新于 ${formatClock(stats.fetchedAt)}` : ""}</Text>
         </Box>
         <Box marginTop={1}>
           <StatsPanel snapshot={stats} loading={statsLoading} source={statsSource} range={statsRange} dimension={statsDim} selected={selected} mode={statsMode} daySelected={daySelected} sources={STATS_SOURCES} />

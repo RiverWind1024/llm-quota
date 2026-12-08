@@ -118,7 +118,8 @@ export function StatsPanel({ snapshot, loading, source, range, dimension, select
         </Box>
       </Box>
 
-      {loading && !snapshot ? <Box marginTop={1}><Text dimColor>加载中…（首次聚合可能需要几秒）</Text></Box> : null}
+      {loading && !snapshot ? <Box marginTop={1}><Text dimColor>{range === "all" ? "加载中…（全部范围数据量大，可能较慢，可切到 7天/30天）" : "加载中…（首次聚合可能需要几秒）"}</Text></Box> : null}
+      {loading && snapshot ? <Box marginTop={1}><Text dimColor>{range === "all" ? "正在刷新全部范围…（可切换范围取消）" : "正在刷新…"}</Text></Box> : null}
       {snapshot?.error ? <Box marginTop={1}><Text color="yellow">! {snapshot.error}</Text></Box> : null}
 
       {snapshot && !snapshot.error && mode === "list" ? (

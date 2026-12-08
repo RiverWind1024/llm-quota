@@ -1,5 +1,5 @@
 export type StatsRange = "7d" | "30d" | "all";
-export type StatsSourceId = "opencode" | "mcode";
+export type StatsSourceId = "opencode" | "mcode" | "dsh" | "codex";
 export type StatsDimension = "model" | "provider";
 export type StatsView = "table" | "chart";
 

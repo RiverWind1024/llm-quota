@@ -5,6 +5,8 @@ import { emptyStats, type DaySessionsResult, type StatsDimension, type StatsRang
 export const STATS_SOURCES: { id: StatsSourceId; label: string }[] = [
   { id: "opencode", label: "OpenCode" },
   { id: "mcode", label: "mcode" },
+  { id: "dsh", label: "dsh" },
+  { id: "codex", label: "Codex" },
 ];
 
 let currentStatsWorker: Worker | null = null;
@@ -45,8 +47,10 @@ function runWorker<T>(workerData: unknown, current: "stats" | "day", timeoutMs: 
   });
 }
 
+const LABEL: Record<StatsSourceId, string> = { opencode: "OpenCode", mcode: "mcode", dsh: "dsh", codex: "Codex" };
+
 export async function fetchStats(source: StatsSourceId, range: StatsRange, dimension: StatsDimension): Promise<StatsSnapshot> {
-  const label = source === "mcode" ? "mcode" : "OpenCode";
+  const label = LABEL[source] ?? source;
   return await runWorker<StatsSnapshot>(
     { kind: "stats", source, range, dimension },
     "stats",

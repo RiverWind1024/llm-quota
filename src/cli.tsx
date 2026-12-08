@@ -93,7 +93,7 @@ function helpText(): string {
     "  -v, --version        版本",
     "",
     "统计选项 (llm-quota stats):",
-    "      --source <opencode|mcode>          数据源（默认 opencode）",
+    "      --source <opencode|mcode|dsh|codex>  数据源（默认 opencode）",
     "      --range <7d|30d|all>               时间范围（默认 7d）",
     "      --dimension <model|provider>       维度（默认 model）",
     "      --day <YYYY-MM-DD> --key <key>     查看某天 session 明细",
@@ -210,8 +210,8 @@ async function runStats(argv: string[]): Promise<void> {
   if (parsed === "help") { console.log(helpText()); return; }
   const { source, range, dimension, day, key, json } = parsed;
 
-  if (!["opencode", "mcode"].includes(source)) {
-    console.error(`未知 source: ${source}（可选: opencode, mcode）`);
+  if (!["opencode", "mcode", "dsh", "codex"].includes(source)) {
+    console.error(`未知 source: ${source}（可选: opencode, mcode, dsh, codex）`);
     process.exitCode = 1; return;
   }
   if (!["7d", "30d", "all"].includes(range)) {

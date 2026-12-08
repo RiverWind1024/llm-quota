@@ -67,7 +67,7 @@ function pickUsage(obj: any): { input:number; output:number; reasoning:number; c
   const output = n(obj.output_tokens ?? obj.outputTokens);
   const reasoning = n(obj.reasoning_output_tokens ?? obj.reasoningTokens ?? obj.reasoning_tokens);
   const cacheRead = n(obj.cached_input_tokens ?? obj.cache_read_input_tokens ?? obj.cacheReadTokens ?? obj.cache_read_tokens);
-  const cacheWrite = n(obj.cache_write_tokens ?? obj.cacheWriteTokens);
+  const cacheWrite = n(obj.cache_write_input_tokens ?? obj.cacheWriteTokens);
   const total = n(obj.total_tokens ?? obj.totalTokens);
   if (input === 0 && output === 0 && reasoning === 0 && cacheRead === 0 && cacheWrite === 0 && total === 0) return null;
   return { input, output, reasoning, cacheRead, cacheWrite, total };
@@ -78,7 +78,13 @@ function normalizeUsage(u: { input:number; output:number; reasoning:number; cach
   if (u.input === 0 && u.output === 0 && u.reasoning === 0 && u.cacheRead === 0 && u.cacheWrite === 0 && u.total > 0) {
     return { input: u.total, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 };
   }
-  return { input: u.input, output: u.output, reasoning: u.reasoning, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite };
+  // Codex/OpenAI: input_tokens includes cached_input_tokens; reasoning_output_tokens is subset of output_tokens.
+  // Normalize to our buckets: non-cached input + cacheRead + non-reasoning output + reasoning = total.
+  const cacheRead = Math.min(u.cacheRead, u.input > 0 ? u.input : u.cacheRead);
+  const input = Math.max(0, u.input - (u.input > 0 ? cacheRead : 0));
+  const reasoning = Math.min(u.reasoning, u.output > 0 ? u.output : u.reasoning);
+  const output = Math.max(0, u.output - (u.output > 0 ? reasoning : 0));
+  return { input, output, reasoning, cacheRead, cacheWrite: u.cacheWrite };
 }
 
 function parseCodexJsonl(file: string): Msg[] {

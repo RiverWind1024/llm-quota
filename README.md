@@ -4,20 +4,7 @@
 
 灵感来自 [openusage](https://github.com/janekbaraniewski/openusage)、`mmx quota show` 和 `oc-stats`。
 
-```
- llm-quota                                                          刚刚
-
-  1 ● MiniMax   2 ● OpenCode Go   3 ● DeepSeek   4 ○ Z.AI GLM   5 ○ Kimi Code   6 ○ Codex
-
- ╭──────────────────────────────────────────────────────────────────────╮
- │ MiniMax                                          minimax-cn · 刚刚    │
- │                                                                      │
- │ 5 小时   ██░░░░░░░░░░░░░░░░░░░░░░  已用   8%  剩  92%  重置 4 小时 33 分
- │ 本周     ████████████░░░░░░░░░░░░  已用  67%  剩  33%  重置 3 天 2 小时
- ╰──────────────────────────────────────────────────────────────────────╯
-
- ←/→ 切换   r 刷新   1-6 直达   q 退出   自动刷新 60s
-```
+![llm-quota](assets/llm-quota.png)
 
 启动时会本地检测各 provider 凭据（同 `--init`，不发网络请求），把有凭据的 provider 排在前面，减少切换次数；顺序在会话内固定。
 
@@ -132,6 +119,25 @@ llm-quota auth minimax sk-...  # 保存 API Key
 - 维度：模型 / Provider（`d` 切换）
 - 范围：7 天 / 30 天 / 全部（`1/2/3`）
 - 详情：列表页 `Enter` 进入模型/Provider 详情，详情页可再按 `Enter` 进入某天的 session 统计（含 session 标题）
+
+![用量统计](assets/llm-quota-stats.png)
+
+<details>
+<summary>更多统计视图（模型详情 / 按天与 Session 下钻 / Provider 维度）</summary>
+
+**模型详情**
+
+![模型详情](assets/llm-quota-stats-specific-model.png)
+
+**按天 / Session 下钻**
+
+![按天与 Session 下钻](assets/llm-quota-stats-specific-date.png)
+
+**Provider 维度**
+
+![Provider 维度](assets/llm-quota-stats-specific-provider.png)
+
+</details>
 
 统计视图快捷键：
 
